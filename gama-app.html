@@ -6910,6 +6910,7 @@ window.GAMA_SEED_DATA = {
           <label>No. Dokumen<input id="purchaseNo" class="input"></label>
           <label>Tanggal<input id="purchaseDate" type="date" class="input"></label>
           <label>Kepada / Customer<input id="purchaseCustomer" class="input" value="PT. Sarana Andalan Elektrika"></label>
+          <label>Project<input id="purchaseProject" class="input" placeholder="Nama project / pekerjaan"></label>
           <label>Status
             <select id="purchaseStatus" class="input"><option>draft</option><option>sent</option><option>paid</option><option>done</option></select>
           </label>
@@ -6971,13 +6972,13 @@ window.GAMA_SEED_DATA = {
     <section id="history" class="page">
       <div class="toolbar">
         <select id="historyType" class="input small"><option value="">Semua</option><option value="purchase">Bukti Penjualan</option><option value="quotation">Penawaran</option></select>
-        <input id="historySearch" class="input" placeholder="Cari nomor/customer">
+        <input id="historySearch" class="input" placeholder="Cari nomor/customer/project">
         <button id="btnRefreshHistory" class="btn">Refresh Riwayat</button>
       </div>
       <div class="panel">
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Tanggal</th><th>Jenis</th><th>No.</th><th>Customer</th><th>Status</th><th>Total</th><th>Aksi</th></tr></thead>
+            <thead><tr><th>Tanggal</th><th>Jenis</th><th>No.</th><th>Customer</th><th>Project</th><th>Status</th><th>Total</th><th>Aksi</th></tr></thead>
             <tbody id="historyTable"></tbody>
           </table>
         </div>
@@ -7038,6 +7039,7 @@ window.GAMA_SEED_DATA = {
         <label>No. Dokumen<input id="editDocNo" class="input"></label>
         <label>Tanggal<input id="editDocDate" type="date" class="input"></label>
         <label>Kepada / Customer<input id="editDocCustomer" class="input"></label>
+        <label class="edit-purchase-field">Project<input id="editDocProject" class="input" placeholder="Nama project / pekerjaan"></label>
         <label>Status<input id="editDocStatus" class="input" placeholder="draft / sent / paid / done"></label>
         <label class="edit-quotation-field">Lead Time<input id="editDocLeadTime" class="input"></label>
         <label class="edit-quotation-field">Validitas Harga<input id="editDocValidity" class="input"></label>
@@ -7263,13 +7265,14 @@ function renderProductsTable(){
 function renderHistory(){
   const type = $('historyType').value;
   const q = $('historySearch').value.trim().toLowerCase();
-  const filtered = documents.filter(d => (!type || d.doc_type === type) && (!q || `${d.doc_no} ${d.customer_name}`.toLowerCase().includes(q)));
+  const filtered = documents.filter(d => (!type || d.doc_type === type) && (!q || `${d.doc_no} ${d.customer_name} ${d.project || ''}`.toLowerCase().includes(q)));
   $('historyTable').innerHTML = filtered.map(d => `
     <tr>
       <td>${escapeHtml(d.doc_date || '-')}</td>
       <td>${d.doc_type === 'quotation' ? 'Penawaran' : 'Bukti Penjualan'}</td>
       <td><b>${escapeHtml(d.doc_no)}</b></td>
       <td>${escapeHtml(d.customer_name)}</td>
+      <td>${escapeHtml(d.project || '-')}</td>
       <td>${escapeHtml(d.status || '-')}</td>
       <td class="num">${rupiah.format(d.total || 0)}</td>
       <td>
@@ -7279,7 +7282,7 @@ function renderHistory(){
           <button class="btn danger small-btn" onclick="deleteSavedDocument('${escapeHtml(d.id)}')">Hapus</button>
         </div>
       </td>
-    </tr>`).join('') || '<tr><td colspan="7" class="muted">Belum ada riwayat dokumen.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="8" class="muted">Belum ada riwayat dokumen.</td></tr>';
 }
 
 function openProductModal(id=null){
@@ -7323,6 +7326,7 @@ function resetDocumentForm(type){
   if(type === 'purchase'){
     $('purchaseNo').value = docNo('PJ');
     $('purchaseDate').value = today();
+    $('purchaseProject').value = '';
     $('purchaseDiscount').value = 0;
     $('purchaseTax').value = 0;
     $('purchaseItems').innerHTML = '';
@@ -7416,6 +7420,7 @@ async function saveDocument(type){
     subtotal, discount, tax, total,
     source_sheet: 'app'
   };
+  if(type === 'purchase') base.project = $('purchaseProject').value.trim();
   if(!base.doc_no) return toast('No dokumen wajib diisi.');
   if(!sb){
     documents.unshift({...base, id:`local-doc-${Date.now()}`});
@@ -7550,6 +7555,7 @@ function getDocumentData(type){
     doc_no:$(type+'No').value,
     doc_date:$(type+'Date').value,
     customer_name:$(type+'Customer').value,
+    project:type==='purchase' ? $('purchaseProject').value.trim() : '',
     status:$(type+'Status').value,
     lead_time:type==='quotation' ? $('quotationLeadTime').value : '',
     validity:type==='quotation' ? $('quotationValidity').value : '',
@@ -7595,6 +7601,7 @@ async function openEditDocumentModal(id){
   $('editDocNo').value = doc.doc_no || '';
   $('editDocDate').value = doc.doc_date || today();
   $('editDocCustomer').value = doc.customer_name || '';
+  $('editDocProject').value = doc.project || '';
   $('editDocStatus').value = doc.status || 'draft';
   $('editDocNotes').value = doc.notes || '';
   $('editDocDiscount').value = doc.discount || 0;
@@ -7605,6 +7612,9 @@ async function openEditDocumentModal(id){
 
   document.querySelectorAll('.edit-quotation-field').forEach(el => {
     el.style.display = editDocType === 'quotation' ? 'block' : 'none';
+  });
+  document.querySelectorAll('.edit-purchase-field').forEach(el => {
+    el.style.display = editDocType === 'purchase' ? 'block' : 'none';
   });
 
   $('editDocItems').innerHTML = '';
@@ -7622,7 +7632,7 @@ function getEditedDocumentData(){
   const subtotal = items.reduce((a,x)=> a+x.amount,0);
   const discount = moneyNumber($('editDocDiscount').value);
   const tax = moneyNumber($('editDocTax').value);
-  return {
+  const data = {
     doc_type: type,
     doc_no: $('editDocNo').value.trim(),
     doc_date: $('editDocDate').value || today(),
@@ -7636,6 +7646,8 @@ function getEditedDocumentData(){
     source_sheet: 'app',
     items
   };
+  if(type === 'purchase') data.project = $('editDocProject').value.trim();
+  return data;
 }
 function printEditDocument(){
   const data = getEditedDocumentData();
