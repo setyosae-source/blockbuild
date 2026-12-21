@@ -1,16 +1,16 @@
 -- STAGING ONLY until verified. No changes to legacy products/customers/documents/document_items.
--- Run once on the verified staging project, in a transaction.
+-- Applied and catalog-verified on staging 2026-12-21. DO NOT rerun on same database.
 begin;
 
-create table public.gl_admins (
-  user_id uuid primary key references auth.users(id) on delete cascade,
-  created_at timestamptz not null default now()
-);
-alter table public.gl_admins enable row level security;
-revoke all on public.gl_admins from public, anon, authenticated;
-grant select(user_id) on public.gl_admins to authenticated;
-create policy gl_admins_self on public.gl_admins for select to authenticated
-  using (user_id = (select auth.uid()));
+-- Reuse staging's verified internal admin membership and live session guard.
+create function public.gl_is_admin() returns boolean
+language sql stable security invoker set search_path='' as $$
+ select (select gama_private.session_is_live()) and exists (
+   select 1 from gama_private.internal_admins a where a.user_id=(select auth.uid()) and a.active
+ );
+$$;
+revoke all on function public.gl_is_admin() from public, anon, authenticated;
+grant execute on function public.gl_is_admin() to authenticated;
 
 create table public.gl_profiles (
   user_id uuid primary key references auth.users(id) on delete restrict,
@@ -27,7 +27,7 @@ grant update(company_name, contact_name, phone) on public.gl_profiles to authent
 create policy gl_profiles_customer_read on public.gl_profiles for select to authenticated
   using (user_id = (select auth.uid()));
 create policy gl_profiles_admin_read on public.gl_profiles for select to authenticated
-  using (exists (select 1 from public.gl_admins where user_id=(select auth.uid())));
+  using ((select public.gl_is_admin()));
 create policy gl_profiles_customer_insert on public.gl_profiles for insert to authenticated
   with check (user_id = (select auth.uid()));
 create policy gl_profiles_customer_update on public.gl_profiles for update to authenticated
@@ -35,7 +35,7 @@ create policy gl_profiles_customer_update on public.gl_profiles for update to au
 
 create table public.gl_rfqs (
   id uuid primary key default gen_random_uuid(),
-  rfq_no text generated always as ('GL-RFQ-' || upper(replace(id::text,'-',''))) stored unique,
+  rfq_no text generated always as ('GL-RFQ-' || upper(substr(replace(id::text,'-',''),1,16))) stored unique,
   user_id uuid not null references public.gl_profiles(user_id) on delete restrict,
   project text not null check(length(btrim(project)) between 1 and 150),
   customer_reference text check(length(customer_reference)<=100),
@@ -54,9 +54,10 @@ create table public.gl_rfqs (
     (attachment_path is not null and attachment_name is not null and
      split_part(attachment_path, '/', 1) = user_id::text and
      split_part(attachment_path, '/', 2) = id::text and
-     split_part(attachment_path,'/',3) ~ '^kebutuhan\.(xlsx|xls|csv|pdf|png|jpg|jpeg|webp)$' and
+     split_part(attachment_path,'/',3) ~ '^kebutuhan[.](xlsx|xls|csv|pdf|png|jpg|jpeg|webp)$' and
      array_length(string_to_array(attachment_path,'/'),1)=3))
 );
+create policy gl_profiles_live_session on public.gl_profiles as restrictive for all to authenticated using ((select gama_private.session_is_live())) with check ((select gama_private.session_is_live()));
 create index gl_rfqs_customer_date on public.gl_rfqs(user_id,created_at desc);
 create index gl_rfqs_status_date on public.gl_rfqs(status,created_at desc);
 alter table public.gl_rfqs enable row level security;
@@ -67,15 +68,16 @@ grant update(status,customer_note) on public.gl_rfqs to authenticated;
 create policy gl_rfqs_customer_read on public.gl_rfqs for select to authenticated
   using (user_id = (select auth.uid()));
 create policy gl_rfqs_admin_read on public.gl_rfqs for select to authenticated
-  using (exists (select 1 from public.gl_admins where user_id=(select auth.uid())));
+  using ((select public.gl_is_admin()));
 create policy gl_rfqs_customer_insert on public.gl_rfqs for insert to authenticated
   with check (user_id=(select auth.uid()) and status='received' and customer_note='' and
   (attachment_path is null or exists (
     select 1 from storage.objects o where o.bucket_id='gl-rfq-attachments' and o.name=attachment_path
   )));
 create policy gl_rfqs_admin_update on public.gl_rfqs for update to authenticated
-  using (exists (select 1 from public.gl_admins where user_id=(select auth.uid())))
-  with check (exists (select 1 from public.gl_admins where user_id=(select auth.uid())));
+  using ((select public.gl_is_admin()))
+  with check ((select public.gl_is_admin()));
+create policy gl_rfqs_live_session on public.gl_rfqs as restrictive for all to authenticated using ((select gama_private.session_is_live())) with check ((select gama_private.session_is_live()));
 -- Internal trigger stamps update time; cannot be called as a normal SQL function.
 create function public.gl_rfq_stamp() returns trigger
 language plpgsql security invoker set search_path='' as $$
@@ -92,17 +94,17 @@ values ('gl-rfq-attachments','gl-rfq-attachments',false,10485760,array[
   'text/csv','application/pdf','image/png','image/jpeg','image/webp'
 ]);
 create policy gl_rfq_file_customer_read on storage.objects for select to authenticated
-  using (bucket_id='gl-rfq-attachments' and (storage.foldername(name))[1]=(select auth.uid())::text);
+  using (bucket_id='gl-rfq-attachments' and (select gama_private.session_is_live()) and (storage.foldername(name))[1]=(select auth.uid())::text);
 create policy gl_rfq_file_admin_read on storage.objects for select to authenticated
-  using (bucket_id='gl-rfq-attachments' and exists (select 1 from public.gl_admins where user_id=(select auth.uid())));
+  using (bucket_id='gl-rfq-attachments' and (select public.gl_is_admin()));
 create policy gl_rfq_file_customer_insert on storage.objects for insert to authenticated
-  with check (bucket_id='gl-rfq-attachments' and (storage.foldername(name))[1]=(select auth.uid())::text
+  with check (bucket_id='gl-rfq-attachments' and (select gama_private.session_is_live()) and (storage.foldername(name))[1]=(select auth.uid())::text
     and array_length(storage.foldername(name),1)=2
     and (storage.foldername(name))[2] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-    and storage.filename(name) ~ '^kebutuhan\.(xlsx|xls|csv|pdf|png|jpg|jpeg|webp)$'
+    and storage.filename(name) ~ '^kebutuhan[.](xlsx|xls|csv|pdf|png|jpg|jpeg|webp)$'
     and exists (select 1 from public.gl_profiles where user_id=(select auth.uid())));
 -- Only an unlinked failed upload can be removed; preserve attachments after RFQ submission.
 create policy gl_rfq_file_orphan_delete on storage.objects for delete to authenticated
-  using(bucket_id='gl-rfq-attachments' and (storage.foldername(name))[1]=(select auth.uid())::text
+  using(bucket_id='gl-rfq-attachments' and (select gama_private.session_is_live()) and (storage.foldername(name))[1]=(select auth.uid())::text
     and not exists (select 1 from public.gl_rfqs where attachment_path=name));
 commit;
