@@ -1,7 +1,7 @@
 # Gama Listrik — development branch
 
 ## Status
-Design approved. Phase 1 source implements customer login/registration, email confirmation and password recovery, customer profile, material request, private attachment, request history, and role-protected admin RFQ inbox/status. No integration to legacy sales documents yet. No migration or configuration enabled until staging access is restored.
+Design approved. Phase 1 source implements customer login/registration, email confirmation and password recovery, customer profile, material request, private attachment, request history, and role-protected admin RFQ inbox/status. No integration to legacy sales documents yet. The isolated RFQ schema is applied in staging and catalog checks passed. Client connection remains disabled pending end-to-end testing.
 
 ## Files
 - `gama-store.html` — customer landing page and portal.
@@ -10,13 +10,13 @@ Design approved. Phase 1 source implements customer login/registration, email co
 - `gama-store-hero.jpg` — illustrative industrial photograph.
 - `gama-portal-config.js` — disabled staging configuration.
 - `gama-development/01_portal_rfq.sql` — new isolated RFQ tables and policies.
-- `gama-development/02_legacy_access_review.sql` — separately reviewed legacy hardening migration, not applied.
+- `gama-development/02_legacy_access_review.sql` — staging legacy-access review record (no executable migration).
 
 ## Staging activation
-1. Restore database query access for Gama Listrik staging, then inspect the actual database schema and policies. Do not assume it matches production.
+1. Completed via dashboard SQL Editor. Connector credentials still failed, but the staging SQL Editor worked. Dashboard health indicator was Unhealthy; investigate before launch.
 2. Check that the Supabase Authentication email/password provider and email confirmation are configured. Set exact staging site and redirect URLs, production URL later. Configure SMTP and password reset before public registration.
-3. Review the first migration and apply it to staging. Inspect database grants, exposed views, RPCs, storage policies and security advisors. Provision an authorised admin by inserting that person's verified Auth UUID into `gl_admins` via authenticated database administration. Never allow self-assignment from the customer UI.
-4. Verify all legacy tables, row policies and grants. The reviewed legacy application creates an unauthenticated Supabase client. Migrate its login to a verified admin session, then run and test the separate legacy hardening draft on staging. Review any views/functions that could bypass policies. Preserve administration access and back up the schema before hardening.
+3. Completed initial isolated RFQ migration and catalog verification: 2 RLS-enabled portal tables, 10 portal policies, 4 attachment policies, a private bucket, no anonymous RFQ SELECT or admin RPC execution. Reuses existing private admin membership and live session guard; one active admin exists. The admin UI calls `gl_is_admin()`. Never allow self-assignment. Further runtime verification is pending.
+4. Existing staging legacy policies were already hardened by p0_live_owner_session_guard; preserved unchanged. Check that the internal app uses a verified live admin session and works normally. Review any views/functions that could bypass policies. Production hardening must be handled separately with backup and compatibility testing.
 5. Set the actual staging publishable key in config and enable staging. This branch intentionally rejects production URL and secret/service-role keys. The browser cannot connect while disabled.
 6. Deploy the branch to staging, check the official SDK loads, and complete the end-to-end tests below. Keep production untouched until go-live approval.
 
@@ -36,4 +36,4 @@ Design approved. Phase 1 source implements customer login/registration, email co
 Match approved RFQs to existing product master and link profiles to existing customer records with admin verification. Add quotation revisions, per-line prices, immutable accepted quotation and conversion into a single legacy document. Add order, delivery, receipt inspection and payment, then integrate accounting. Determine business terms (verification, credit limits, delivery, tax, returns, revisions, quotation validity) with owner before go-live.
 
 ## Development limitations
-The existing production source and four existing tables were inspected read-only. Staging database credentials currently fail authentication; SQL migration execution and browser-to-database tests remain pending. No production database changes or main branch edits are part of this development.
+The existing production source and four existing tables were inspected read-only. Staging connector credentials still fail authentication, but the dashboard SQL Editor applied the migration successfully. Catalog verification passed. Real customer/admin login, cross-account access, attachment upload, and full browser-to-database tests remain pending. No production database changes or main branch edits are part of this development.
