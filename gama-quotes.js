@@ -4,7 +4,7 @@ window.GamaQuotes=(()=>{
  const rup=x=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(x));
  const labels={offered:'Penawaran tersedia',withdrawn:'Penawaran ditarik',declined:'Penawaran ditolak',accepted:'Pesanan diterima',preparing:'Barang disiapkan',shipped:'Barang dikirim',inspection_issue:'Perlu penyelesaian pemeriksaan',inspected:'Barang telah diperiksa',paid:'Lunas'};
  const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
- const fields='id,rfq_id,quote_no,items,shipping,tax,subtotal,total,valid_until,lead_time,terms,status,payment_method,shipping_note,inspection_note,payment_note,created_at,updated_at,accepted_at,inspected_at,paid_at';
+ const fields='id,rfq_id,quote_no,items,shipping,tax,subtotal,total,valid_until,lead_time,terms,status,payment_method,shipping_note,inspection_note,payment_note,created_at,updated_at,accepted_at,inspected_at,paid_at,customer_snapshot,first_shipped_at';
  async function list(sb,ids){if(!ids.length)return [];const r=await sb.from('gl_quotes').select(fields).in('rfq_id',ids).order('created_at',{ascending:false});if(r.error)throw r.error;return r.data||[]}
  function info(q){
  const expired=q.status==='offered'&&q.valid_until<today();
@@ -32,7 +32,8 @@ window.GamaQuotes=(()=>{
  return '<form class="gq-actions" data-action="'+a[0]+'">'+extra+(q.status==='inspected'?'<p>Pastikan dana sudah diterima sebelum menandai lunas.</p>':'')+'<button class="btn '+(q.status==='offered'?'secondary':'primary')+'" type="submit">'+a[1]+'</button></form>';
  }
  async function mount(sb,host,quotes,isAdmin,reload,report){
- host.innerHTML=quotes.length?quotes.map(q=>'<details class="gq-card" '+(!['withdrawn','declined'].includes(q.status)?'open':'')+' data-quote="'+esc(q.id)+'"><summary>'+esc(q.quote_no)+' · '+esc(labels[q.status])+' · '+rup(q.total)+'</summary>'+info(q)+(isAdmin?adminActions(q):customerActions(q))+'</details>').join(''):'<p class="gq-muted">Belum ada penawaran.</p>';
+ host.innerHTML=quotes.length?quotes.map(q=>'<details class="gq-card" '+(!['withdrawn','declined'].includes(q.status)?'open':'')+' data-quote="'+esc(q.id)+'"><summary>'+esc(q.quote_no)+' · '+esc(labels[q.status])+' · '+rup(q.total)+'</summary>'+info(q)+GamaDocuments.controls(q,isAdmin)+(isAdmin?adminActions(q):customerActions(q))+'</details>').join(''):'<p class="gq-muted">Belum ada penawaran.</p>';
+ host.querySelectorAll('[data-quote]').forEach(root=>{const q=quotes.find(x=>x.id===root.dataset.quote);if(q)GamaDocuments.bind(sb,root,q,report)});
  host.querySelectorAll('form[data-action]').forEach(f=>{f.onsubmit=async e=>{
  e.preventDefault();const q=quotes.find(x=>x.id===f.closest('[data-quote]').dataset.quote),status=f.dataset.action,btn=f.querySelector('button'),p={status};if(!q)return;
  const fd=new FormData(f);for(const key of ['payment_method','shipping_note','inspection_note','payment_note'])if(fd.has(key))p[key]=String(fd.get(key)).trim();
