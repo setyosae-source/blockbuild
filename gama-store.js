@@ -6,14 +6,15 @@ const googleReturnError=new URL(location.href).searchParams.has('error')||new UR
 const sb=ready?window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'pkce',storageKey:'gama-store-staging-auth'}}):null;
 const modal=document.getElementById('modal'),content=document.getElementById('modalContent'),title=document.getElementById('modalTitle');
 let sessionUser=null,profile=null,nextMode=null,activeMode=null;
+let dashboardState=GamaCustomerDashboard.defaultState(),dashboardSeq=0;
 const labels={received:'Permintaan diterima',reviewing:'Sedang direview',awaiting_clarification:'Perlu klarifikasi',closed:'Ditutup'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const error=e=>{let el=document.getElementById('portal-message');if(!el){el=document.createElement('div');el.id='portal-message';content.prepend(el)}el.className='error';const msg=e?.message||String(e||'Terjadi kesalahan. Coba lagi.');el.textContent=/email rate limit exceeded/i.test(msg)?'Batas pengiriman email sementara tercapai. Coba lagi nanti.':msg;};
 function info(v){let el=document.getElementById('portal-message');if(!el){el=document.createElement('div');el.id='portal-message';content.prepend(el)}el.className='notice';el.textContent=v;}
-function closePortal(){modal.classList.remove('open');document.body.style.overflow='';activeMode=null;nextMode=null;}
-function show(header,body,mode){modal.classList.add('open');document.body.style.overflow='hidden';activeMode=mode;title.textContent=header;content.innerHTML=body;}
+function closePortal(){dashboardSeq++;modal.classList.remove('customer-dashboard');modal.classList.remove('open');document.body.style.overflow='';activeMode=null;nextMode=null;}
+function show(header,body,mode){dashboardSeq++;modal.classList.toggle('customer-dashboard',mode==='dashboard');modal.classList.add('open');document.body.style.overflow='hidden';activeMode=mode;title.textContent=header;content.innerHTML=body;}
 function bindForm(handler){const f=content.querySelector('form');f?.addEventListener('submit',async e=>{e.preventDefault();const b=f.querySelector('[type=submit]');b.disabled=true;b.classList.add('loading');try{await handler(f,new FormData(f))}catch(e){error(e)}finally{b.disabled=false;b.classList.remove('loading')}})}
-function authButtons(){const login=document.getElementById('login'),register=document.getElementById('register');login.textContent=sessionUser?'Dashboard':'Masuk';login.onclick=()=>openPortal(sessionUser?'dashboard':'login');register.textContent=sessionUser?'Permintaan baru':'Daftar';register.onclick=()=>openPortal(sessionUser?'request':'register')}
+function authButtons(){const login=document.getElementById('login'),register=document.getElementById('register');login.classList.toggle('customer-signed-in',!!sessionUser);login.textContent=sessionUser?'Dashboard':'Masuk';login.onclick=()=>openPortal(sessionUser?'dashboard':'login');register.textContent=sessionUser?'Permintaan baru':'Daftar';register.onclick=()=>openPortal(sessionUser?'request':'register')}
 async function loadProfile(){if(!sessionUser)return null;const r=await sb.from('gl_profiles').select('user_id,company_name,contact_name,phone').eq('user_id',sessionUser.id).maybeSingle();if(r.error)throw r.error;profile=r.data;return profile}
 async function openPortal(mode){
   if(!sb){show('Portal customer','<div class="notice">Portal staging sedang dalam pengujian. Registrasi dan pengiriman permintaan akan dibuka setelah koneksi database serta pengamanan selesai.</div><div class="form-actions"><button class="btn secondary" onclick="closePortal()">Tutup</button></div>',mode);return}
@@ -71,15 +72,31 @@ async function submitRequest(f,d){
   await renderDashboard('Permintaan berhasil dikirim.');
 }
 async function renderDashboard(message=''){
-  show('Dashboard customer','<p class="hint">Memuat permintaan material Anda...</p>','dashboard');
-  try{const r=await sb.from('gl_rfqs').select('id,rfq_no,project,status,created_at,customer_reference,target_date,attachment_path,attachment_name,material_text,delivery_address,customer_note').eq('user_id',sessionUser.id).order('created_at',{ascending:false}).limit(100);if(r.error)throw r.error;if(activeMode!=='dashboard')return;const data=r.data||[];let quotes=[];let quoteError=null;try{quotes=await GamaQuotes.list(sb,data.map(x=>x.id))}catch(e){quoteError=e}if(activeMode!=='dashboard'||!sessionUser)return;
-  content.innerHTML='<div class="toolbar"><p class="hint" style="margin:0">'+esc(profile?.company_name||sessionUser.email)+'</p><button class="btn secondary" onclick="signOutPortal()">Keluar</button></div><div class="form-actions" style="justify-content:flex-start;margin:13px 0"><button class="btn primary" onclick="openPortal(\'request\')">+ Permintaan baru</button><button class="btn secondary" onclick="openPortal(\'profile\')">Edit profil</button></div>'+(message?'<p class="notice">'+esc(message)+'</p>':'')+(data.length?data.map((x,i)=>'<article class="dashitem"><span class="status-chip">'+esc(GamaQuotes.labels[quotes.find(q=>q.rfq_id===x.id&&!['withdrawn','declined'].includes(q.status))?.status]||labels[x.status]||x.status)+'</span><strong>'+esc(x.rfq_no)+' · '+esc(x.project)+'</strong><p>'+esc(x.customer_reference||'')+(x.target_date?' · Target '+esc(x.target_date):'')+'</p><details><summary>Detail kebutuhan</summary><p class="rfq-text">'+esc(x.material_text)+'</p><p class="rfq-text">'+esc(x.delivery_address)+'</p>'+(x.customer_note?'<p><b>Catatan admin</b> '+esc(x.customer_note)+'</p>':'')+'</details>'+(x.attachment_path?'<button type="button" class="btn secondary" data-file="'+i+'">Buka lampiran · '+esc(x.attachment_name)+'</button>':'')+'<div data-quote-host="'+i+'"></div></article>').join(''):'<div class="notice">Belum ada permintaan material.</div>');
-  content.querySelectorAll('[data-quote-host]').forEach(h=>{const x=data[Number(h.dataset.quoteHost)];if(quoteError){h.textContent='Penawaran belum dapat dimuat. Coba muat ulang.';return}GamaQuotes.mount(sb,h,quotes.filter(q=>q.rfq_id===x.id),false,()=>renderDashboard(),(m,bad)=>bad?error(m):info(m))});
-  content.querySelectorAll('[data-file]').forEach(b=>b.addEventListener('click',()=>openAttachment(data[Number(b.dataset.file)].attachment_path)));}catch(e){error(e)}
+  if(!sessionUser)return;
+  if(message)dashboardState=GamaCustomerDashboard.defaultState();
+  const owner=sessionUser.id;
+  show('Portal customer','<p class="hint">Memuat permintaan dan pesanan Anda...</p>','dashboard');
+  const seq=dashboardSeq,current=()=>activeMode==='dashboard'&&dashboardSeq===seq&&sessionUser?.id===owner;
+  try{
+    const data=[];const pageSize=100;
+    for(let start=0;;start+=pageSize){
+      const r=await sb.from('gl_rfqs').select('id,rfq_no,project,status,created_at,customer_reference,target_date,brand_preference,attachment_path,attachment_name,material_text,delivery_address,customer_note').eq('user_id',owner).order('created_at',{ascending:false}).order('id').range(start,start+pageSize-1);
+      if(!current())return;if(r.error)throw r.error;data.push(...(r.data||[]));if((r.data||[]).length<pageSize)break;
+    }
+    const quotes=[];let quoteError=null;
+    try{for(let i=0;i<data.length;i+=100){quotes.push(...await GamaQuotes.list(sb,data.slice(i,i+100).map(x=>x.id)));if(!current())return}}catch(e){quoteError=e}
+    if(!current())return;
+    const report=(m,bad)=>{if(!current()&&activeMode!=='dashboard')return;const n=document.getElementById('customerNotice');if(n){const p=document.createElement('p');p.className=bad?'error':'notice';p.textContent=m;n.replaceChildren(p)}else bad?error(m):info(m)};
+    GamaCustomerDashboard.mount(content,{data,quotes,quoteError,profile,sessionUser,state:dashboardState,message,actions:{
+      newRequest:()=>openPortal('request'),profile:()=>openPortal('profile'),logout:signOutPortal,
+      refresh:()=>renderDashboard(),attachment:openAttachment,
+      mountQuotes:(host,related)=>GamaQuotes.mount(sb,host,related,false,()=>renderDashboard(),report)
+    }});
+  }catch(e){if(current()){content.innerHTML='<div class="customer-shell"><div></div><section class="customer-panel"><h3>Data belum dapat dimuat</h3><p id="portal-message" class="error"></p><button class="btn secondary" type="button" id="retryCustomer">Coba lagi</button></section></div>';error(e);document.getElementById('retryCustomer').onclick=()=>renderDashboard()}}
 }
 async function openAttachment(path){try{const r=await sb.storage.from('gl-rfq-attachments').download(path);if(r.error)throw r.error;const a=document.createElement('a'),u=URL.createObjectURL(r.data);a.href=u;a.download=path.split('/').pop();a.click();setTimeout(()=>URL.revokeObjectURL(u),60000)}catch(e){error(e)}}
-async function signOutPortal(){try{const r=await sb.auth.signOut();if(r.error)throw r.error;sessionUser=null;profile=null;authButtons();closePortal()}catch(e){error(e)}}
-if(sb){sb.auth.onAuthStateChange((event,session)=>{sessionUser=session?.user||null;if(!sessionUser)profile=null;authButtons();if(event==='PASSWORD_RECOVERY')setTimeout(()=>openPortal('new-password'),0)});sb.auth.getSession().then(async({data,error:e})=>{
+async function signOutPortal(){try{const r=await sb.auth.signOut();if(r.error)throw r.error;sessionUser=null;profile=null;dashboardState=GamaCustomerDashboard.defaultState();authButtons();closePortal()}catch(e){error(e)}}
+if(sb){sb.auth.onAuthStateChange((event,session)=>{const previous=sessionUser?.id;sessionUser=session?.user||null;if(!sessionUser||previous&&previous!==sessionUser.id){profile=null;dashboardState=GamaCustomerDashboard.defaultState();if(activeMode==='dashboard')closePortal()}authButtons();if(event==='PASSWORD_RECOVERY')setTimeout(()=>openPortal('new-password'),0)});sb.auth.getSession().then(async({data,error:e})=>{
   if(!e){sessionUser=data.session?.user||null;authButtons()}
   if(googleReturn){
     const next=sessionStorage.getItem('gama-google-next');
