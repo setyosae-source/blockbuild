@@ -4,7 +4,7 @@ window.GamaQuotes=(()=>{
  const rup=x=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(x));
  const labels={offered:'Penawaran tersedia',withdrawn:'Penawaran ditarik',declined:'Penawaran ditolak',accepted:'Pesanan diterima',preparing:'Barang disiapkan',shipped:'Barang dikirim',inspection_issue:'Perlu penyelesaian pemeriksaan',inspected:'Barang telah diperiksa',paid:'Lunas'};
  const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
- const fields='id,rfq_id,quote_no,items,shipping,tax,subtotal,total,valid_until,lead_time,terms,status,payment_method,shipping_note,inspection_note,payment_note,created_at,updated_at,accepted_at,inspected_at,paid_at,customer_snapshot,first_shipped_at';
+ const fields='id,rfq_id,quote_no,items,shipping,discount,tax,subtotal,total,valid_until,lead_time,terms,status,payment_method,shipping_note,inspection_note,payment_note,created_at,updated_at,accepted_at,inspected_at,paid_at,customer_snapshot,first_shipped_at';
  async function list(sb,ids){if(!ids.length)return [];const r=await sb.from('gl_quotes').select(fields).in('rfq_id',ids).order('created_at',{ascending:false});if(r.error)throw r.error;return r.data||[]}
  function info(q){
  const expired=q.status==='offered'&&q.valid_until<today();
@@ -12,7 +12,7 @@ window.GamaQuotes=(()=>{
  '<p class="gq-muted">Berlaku hingga '+esc(q.valid_until)+' · Estimasi '+esc(q.lead_time)+'</p>'+
  '<div class="gq-scroll"><table class="gq-table"><thead><tr><th>Material</th><th>Jumlah</th><th>Harga satuan</th><th>Jumlah harga</th></tr></thead><tbody>'+
  q.items.map(i=>'<tr><td>'+esc(i.name)+'</td><td>'+esc(i.qty)+' '+esc(i.unit)+'</td><td>'+rup(i.price)+'</td><td>'+rup(Math.round(i.qty*i.price))+'</td></tr>').join('')+
- '</tbody></table></div><div class="gq-totals"><span>Subtotal</span><b>'+rup(q.subtotal)+'</b><span>Pengiriman</span><b>'+rup(q.shipping)+'</b><span>Pajak</span><b>'+rup(q.tax)+'</b><strong>Total</strong><strong>'+rup(q.total)+'</strong></div>'+
+ '</tbody></table></div><div class="gq-totals"><span>Subtotal</span><b>'+rup(q.subtotal)+'</b><span>Pengiriman</span><b>'+rup(q.shipping)+'</b><span>Diskon</span><b>−'+rup(q.discount||0)+'</b><span>Pajak</span><b>'+rup(q.tax)+'</b><strong>Total</strong><strong>'+rup(q.total)+'</strong></div>'+
  (q.terms?'<p class="gq-note">'+esc(q.terms)+'</p>':'')+
  (q.payment_method?'<p>Metode bayar: <b>'+esc(q.payment_method==='cod'?'COD':'Transfer bank')+'</b> · setelah barang diterima dan diperiksa.</p>':'')+
  (q.shipping_note?'<p class="gq-note"><b>Pengiriman:</b> '+esc(q.shipping_note)+'</p>':'')+
