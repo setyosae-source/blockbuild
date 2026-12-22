@@ -1,12 +1,14 @@
 'use strict';
 const cfg=window.GAMA_PORTAL_CONFIG||{};
 const ready=cfg.enabled===true && cfg.environment==='staging' && cfg.url==='https://hwproixwxkmdqlvdllpe.supabase.co' && /^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.publishableKey||'') && !!window.supabase;
-const sb=ready?window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'gama-store-staging-auth'}}):null;
+const googleReturn=new URL(location.href).searchParams.get('gama_google')==='1';
+const googleReturnError=new URL(location.href).searchParams.has('error')||new URLSearchParams(location.hash.slice(1)).has('error');
+const sb=ready?window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'pkce',storageKey:'gama-store-staging-auth'}}):null;
 const modal=document.getElementById('modal'),content=document.getElementById('modalContent'),title=document.getElementById('modalTitle');
 let sessionUser=null,profile=null,nextMode=null,activeMode=null;
 const labels={received:'Permintaan diterima',reviewing:'Sedang direview',awaiting_clarification:'Perlu klarifikasi',closed:'Ditutup'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const error=e=>{let el=document.getElementById('portal-message');if(!el){el=document.createElement('div');el.id='portal-message';content.prepend(el)}el.className='error';el.textContent=e?.message||String(e||'Terjadi kesalahan. Coba lagi.');};
+const error=e=>{let el=document.getElementById('portal-message');if(!el){el=document.createElement('div');el.id='portal-message';content.prepend(el)}el.className='error';const msg=e?.message||String(e||'Terjadi kesalahan. Coba lagi.');el.textContent=/email rate limit exceeded/i.test(msg)?'Batas pengiriman email sementara tercapai. Coba lagi nanti.':msg;};
 function info(v){let el=document.getElementById('portal-message');if(!el){el=document.createElement('div');el.id='portal-message';content.prepend(el)}el.className='notice';el.textContent=v;}
 function closePortal(){modal.classList.remove('open');document.body.style.overflow='';activeMode=null;nextMode=null;}
 function show(header,body,mode){modal.classList.add('open');document.body.style.overflow='hidden';activeMode=mode;title.textContent=header;content.innerHTML=body;}
@@ -18,7 +20,18 @@ async function openPortal(mode){
   if(['request','dashboard','profile'].includes(mode)&&!sessionUser){nextMode=mode;mode='login'}
   if(mode==='login'||mode==='register'){
     const reg=mode==='register';
-    show(reg?'Daftar akun customer':'Masuk akun customer','<p class="hint">Gunakan email Anda untuk mengakses permintaan dan dokumen proyek.</p><form><label for="email">Email *</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"><label for="password">Password *</label><input id="password" name="password" type="password" autocomplete="'+(reg?'new-password':'current-password')+'" minlength="'+(reg?'8':'1')+'" required maxlength="128"><div class="form-actions"><button type="submit" class="btn primary">'+(reg?'Daftar':'Masuk')+'</button></div></form><div class="modal-footer"><button class="account-link" onclick="openPortal(\''+(reg?'login':'register')+'\')">'+(reg?'Sudah punya akun? Masuk':'Belum punya akun? Daftar')+'</button>'+(reg?'':'<button class="account-link" onclick="openPortal(\'reset\')">Lupa password</button>')+'</div>',mode);
+    show(reg?'Daftar akun customer':'Masuk akun customer','<p class="hint">Masuk atau daftar menggunakan akun Google Anda, tanpa membuat password baru.</p><button type="button" class="google-auth" id="google-auth" '+(cfg.googleEnabled===true?'':'disabled')+'><span aria-hidden="true" class="google-mark">G</span> Lanjutkan dengan Google</button>'+(cfg.googleEnabled===true?'':'<p class="small-note" role="status">Login Google sedang disiapkan.</p>')+'<div class="auth-divider"><span>atau gunakan email</span></div><form><label for="email">Email *</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"><label for="password">Password *</label><input id="password" name="password" type="password" autocomplete="'+(reg?'new-password':'current-password')+'" minlength="'+(reg?'8':'1')+'" required maxlength="128"><div class="form-actions"><button type="submit" class="btn primary">'+(reg?'Daftar':'Masuk')+'</button></div></form><div class="modal-footer"><button class="account-link" onclick="openPortal(\''+(reg?'login':'register')+'\')">'+(reg?'Sudah punya akun? Masuk':'Belum punya akun? Daftar')+'</button>'+(reg?'':'<button class="account-link" onclick="openPortal(\'reset\')">Lupa password</button>')+'</div>',mode);
+    const googleButton=document.getElementById('google-auth');
+    googleButton?.addEventListener('click',async()=>{
+      if(cfg.googleEnabled!==true)return;
+      googleButton.disabled=true;
+      try{
+        const redirectTo=new URL('/?gama_google=1',location.origin).href;
+        sessionStorage.setItem('gama-google-next',nextMode||'dashboard');
+        const r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo,queryParams:{prompt:'select_account'}}});
+        if(r.error)throw r.error;
+      }catch(e){sessionStorage.removeItem('gama-google-next');error('Login Google belum tersedia. Silakan coba kembali.');googleButton.disabled=false}
+    });
     bindForm(async(f,d)=>{const email=String(d.get('email')||'').trim(),password=String(d.get('password')||'');const result=reg?await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}):await sb.auth.signInWithPassword({email,password});f.password.value='';if(result.error)throw result.error;if(!result.data.session){info('Periksa email untuk konfirmasi pendaftaran, kemudian masuk.');return}sessionUser=result.data.user;profile=null;authButtons();await afterLogin()});
   }else if(mode==='reset'){
     show('Reset password','<form><label for="resetEmail">Email *</label><input id="resetEmail" name="email" type="email" required maxlength="254"><div class="form-actions"><button type="submit" class="btn primary">Kirim tautan reset</button></div></form>',mode);
@@ -28,7 +41,7 @@ async function openPortal(mode){
     bindForm(async(f,d)=>{const r=await sb.auth.updateUser({password:String(d.get('password'))});if(r.error)throw r.error;await openPortal('dashboard')});
   }else if(mode==='profile'){
     if(!profile){try{await loadProfile()}catch(e){show('Profil customer','',mode);error(e);return}}
-    show('Profil customer','<form><label for="company">Nama perusahaan / usaha *</label><input id="company" name="company" required maxlength="150" value="'+esc(profile?.company_name||'')+'"><label for="contact">Nama penanggung jawab *</label><input id="contact" name="contact" required maxlength="100" value="'+esc(profile?.contact_name||'')+'"><label for="phone">Nomor telepon *</label><input id="phone" name="phone" required type="tel" maxlength="40" value="'+esc(profile?.phone||'')+'"><div class="form-actions"><button class="btn primary" type="submit">Simpan profil</button></div></form>',mode);
+    show('Profil customer','<form><label for="company">Nama perusahaan / usaha *</label><input id="company" name="company" required maxlength="150" value="'+esc(profile?.company_name||'')+'"><label for="contact">Nama penanggung jawab *</label><input id="contact" name="contact" required maxlength="100" value="'+esc(profile?.contact_name||sessionUser?.user_metadata?.full_name||'')+'"><label for="phone">Nomor telepon *</label><input id="phone" name="phone" required type="tel" maxlength="40" value="'+esc(profile?.phone||'')+'"><div class="form-actions"><button class="btn primary" type="submit">Simpan profil</button></div></form>',mode);
     bindForm(async(f,d)=>{if(!sessionUser)throw Error('Silakan masuk kembali.');const payload={user_id:sessionUser.id,company_name:String(d.get('company')).trim(),contact_name:String(d.get('contact')).trim(),phone:String(d.get('phone')).trim()};if(Object.values(payload).some(v=>!v))throw Error('Lengkapi profil customer.');const r=profile?await sb.from('gl_profiles').update({company_name:payload.company_name,contact_name:payload.contact_name,phone:payload.phone}).eq('user_id',sessionUser.id):await sb.from('gl_profiles').insert(payload);if(r.error)throw r.error;profile=payload;const next=nextMode||'dashboard';nextMode=null;await openPortal(next)});
   }else if(mode==='request'){
     if(!profile){try{await loadProfile()}catch(e){show('Permintaan material','',mode);error(e);return}if(!profile){nextMode='request';return openPortal('profile')}}
@@ -66,5 +79,15 @@ async function renderDashboard(message=''){
 }
 async function openAttachment(path){try{const r=await sb.storage.from('gl-rfq-attachments').download(path);if(r.error)throw r.error;const a=document.createElement('a'),u=URL.createObjectURL(r.data);a.href=u;a.download=path.split('/').pop();a.click();setTimeout(()=>URL.revokeObjectURL(u),60000)}catch(e){error(e)}}
 async function signOutPortal(){try{const r=await sb.auth.signOut();if(r.error)throw r.error;sessionUser=null;profile=null;authButtons();closePortal()}catch(e){error(e)}}
-if(sb){sb.auth.onAuthStateChange((event,session)=>{sessionUser=session?.user||null;if(!sessionUser)profile=null;authButtons();if(event==='PASSWORD_RECOVERY')setTimeout(()=>openPortal('new-password'),0)});sb.auth.getSession().then(({data,error:e})=>{if(!e){sessionUser=data.session?.user||null;authButtons()}})}
+if(sb){sb.auth.onAuthStateChange((event,session)=>{sessionUser=session?.user||null;if(!sessionUser)profile=null;authButtons();if(event==='PASSWORD_RECOVERY')setTimeout(()=>openPortal('new-password'),0)});sb.auth.getSession().then(async({data,error:e})=>{
+  if(!e){sessionUser=data.session?.user||null;authButtons()}
+  if(googleReturn){
+    const next=sessionStorage.getItem('gama-google-next');
+    sessionStorage.removeItem('gama-google-next');
+    const clean=new URL(location.href);clean.searchParams.delete('gama_google');clean.searchParams.delete('code');clean.searchParams.delete('error');clean.searchParams.delete('error_code');clean.searchParams.delete('error_description');clean.hash='';history.replaceState(null,'',clean.href);
+    if(!e&&!googleReturnError&&sessionUser&&next){nextMode=['request','profile','dashboard'].includes(next)?next:'dashboard';await afterLogin()}
+    else if(!sessionUser||e||googleReturnError){await openPortal('login');error('Login Google tidak berhasil. Silakan coba kembali.')}
+  }
+})}
 modal.addEventListener('click',e=>{if(e.target===modal)closePortal()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closePortal()});
+
