@@ -29,7 +29,7 @@ window.GamaCustomerDashboard=(()=>{
  function mount(host,{data,quotes,quoteError,profile,sessionUser,state,actions,message}){
   const rows=buildRows(data,quotes,!!quoteError),pageSize=12;
   const count=k=>rows.filter(r=>inSection(r,k)).length;
-  host.innerHTML='<div class="customer-shell"><aside class="customer-sidebar"><div class="customer-company"><strong>'+esc(profile?.company_name||'Customer')+'</strong><span>'+esc(profile?.contact_name||sessionUser.email||'')+'</span></div><nav aria-label="Menu customer" class="customer-nav">'+sections.map(([k,label,icon])=>'<button type="button" data-section="'+k+'"><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join('')+'<button type="button" data-profile><span aria-hidden="true">♙</span>Profil saya</button></nav><div class="customer-sidebar-bottom"><button class="customer-logout" type="button" data-logout>Keluar akun</button></div></aside><main class="customer-main"><div id="customerNotice" aria-live="polite">'+(message?'<p class="notice">'+esc(message)+'</p>':'')+(quoteError?'<p class="error">Data penawaran belum dapat dimuat. Status dan total pesanan belum lengkap. Klik Muat ulang untuk mencoba kembali.</p>':'')+'</div><div id="customerView"></div></main></div>';
+  host.innerHTML='<div class="customer-shell"><aside class="customer-sidebar"><div class="customer-company"><strong>'+esc(profile?.company_name||'Customer')+'</strong><span>'+esc(profile?.contact_name||sessionUser.email||'')+'</span></div><nav aria-label="Menu customer" class="customer-nav">'+sections.map(([k,label,icon])=>'<button type="button" data-section="'+k+'"><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join('')+'<button type="button" data-profile><span aria-hidden="true">♙</span>Profil saya</button></nav><div class="customer-sidebar-bottom"><button class="customer-logout" type="button" data-logout>Keluar akun</button></div></aside><main class="customer-main"><div class="gn-host" data-notifications></div><div id="customerNotice" aria-live="polite">'+(message?'<p class="notice">'+esc(message)+'</p>':'')+(quoteError?'<p class="error">Data penawaran belum dapat dimuat. Status dan total pesanan belum lengkap. Klik Muat ulang untuk mencoba kembali.</p>':'')+'</div><div id="customerView"></div></main></div>';
   const view=host.querySelector('#customerView');
   function nav(){host.querySelectorAll('[data-section]').forEach(b=>{if(b.dataset.section===state.section)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}
   function setSection(k){state.section=k;state.query='';state.status='all';state.page=1;state.detail=null;draw()}
@@ -64,6 +64,7 @@ window.GamaCustomerDashboard=(()=>{
   }
   function draw(){nav();const x=rows.find(x=>x.r.id===state.detail);if(x)showDetail(x);else{state.detail=null;showList()}}
   draw();
+  actions.mountNotifications(host.querySelector('[data-notifications]'));
  }
  return {mount,defaultState,buildRows,filterRows,inSection};
 })();
