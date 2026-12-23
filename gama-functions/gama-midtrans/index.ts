@@ -78,6 +78,9 @@ Deno.serve(async req=>{
   }
   // HTTP notification from Midtrans: do not trust its status or amount, verify signature and query provider again.
   const order=String(b.order_id||"");
+  // Sandbox dashboard sends test/non-Gama events. Acknowledge without touching payment records.
+  // Any event claiming a Gama order must still pass all verification below.
+  if(!b.action&&!/^GL-SB-/i.test(order))return response({ok:true,ignored:true,message:"Sandbox test or unrelated event; no payment processed"});
   if(!orderPattern.test(order)||typeof b.signature_key!=="string"||typeof b.status_code!=="string"||typeof b.gross_amount!=="string")return fail("Notification not valid",401);
   const arr=await crypto.subtle.digest("SHA-512",new TextEncoder().encode(order+b.status_code+b.gross_amount+sign));
   const sig=Array.from(new Uint8Array(arr),v=>v.toString(16).padStart(2,"0")).join("");
