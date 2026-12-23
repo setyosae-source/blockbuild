@@ -14,26 +14,39 @@ window.GamaQuotes=(()=>{
  q.items.map(i=>'<tr><td>'+esc(i.name)+'</td><td>'+esc(i.qty)+' '+esc(i.unit)+'</td><td>'+rup(i.price)+'</td><td>'+rup(Math.round(i.qty*i.price))+'</td></tr>').join('')+
  '</tbody></table></div><div class="gq-totals"><span>Subtotal</span><b>'+rup(q.subtotal)+'</b><span>Pengiriman</span><b>'+rup(q.shipping)+'</b><span>Diskon</span><b>−'+rup(q.discount||0)+'</b><span>Pajak</span><b>'+rup(q.tax)+'</b><strong>Total</strong><strong>'+rup(q.total)+'</strong></div>'+
  (q.terms?'<p class="gq-note">'+esc(q.terms)+'</p>':'')+
- (q.payment_method?'<p>Metode bayar: <b>'+esc(q.payment_method==='cod'?'COD':'Transfer bank')+'</b> · setelah barang diterima dan diperiksa.</p>':'')+
+ (q.payment_method?'<p>Metode bayar: <b>'+esc(q.payment_method==='cod'?'COD':'Transfer bank / VA / QRIS')+'</b> · setelah barang diterima dan diperiksa.</p>':'')+
  (q.shipping_note?'<p class="gq-note"><b>Pengiriman:</b> '+esc(q.shipping_note)+'</p>':'')+
  (q.inspection_note?'<p class="gq-note"><b>Pemeriksaan:</b> '+esc(q.inspection_note)+'</p>':'')+
- (q.status==='paid'?'<p class="gq-note"><b>Pembayaran:</b> Sudah dikonfirmasi admin.</p>':'');
+ (q.status==='paid'?'<p class="gq-note"><b>Pembayaran:</b> '+(String(q.payment_note||'').startsWith('MIDTRANS SANDBOX')?'Lunas simulasi Midtrans — bukan pembayaran uang sungguhan.':'Sudah dikonfirmasi admin.')+'</p>':'');
  }
  function customerActions(q){
- if(q.status==='offered'&&q.valid_until>=today())return '<form class="gq-actions" data-action="accepted"><label>Metode pembayaran<select name="payment_method" required><option value="">Pilih metode</option><option value="cod">COD</option><option value="transfer">Transfer bank</option></select></label><p class="gq-muted">Bayar setelah barang diterima dan diperiksa. Dengan menyetujui, Anda memesan material sesuai penawaran ini.</p><button class="btn primary" type="submit">Setujui & pesan</button></form><form class="gq-actions" data-action="declined"><button class="btn secondary" type="submit">Tolak penawaran</button></form>';
+ if(q.status==='offered'&&q.valid_until>=today())return '<form class="gq-actions" data-action="accepted"><label>Metode pembayaran<select name="payment_method" required><option value="">Pilih metode</option><option value="cod">COD</option><option value="transfer">Transfer bank / VA / QRIS</option></select></label><p class="gq-muted">Bayar setelah barang diterima dan diperiksa. Dengan menyetujui, Anda memesan material sesuai penawaran ini.</p><button class="btn primary" type="submit">Setujui & pesan</button></form><form class="gq-actions" data-action="declined"><button class="btn secondary" type="submit">Tolak penawaran</button></form>';
  if(['shipped','inspection_issue'].includes(q.status))return '<form class="gq-actions" data-action="inspected"><p>Konfirmasi hanya jika barang telah diterima dan diperiksa sesuai pesanan.</p><button class="btn primary" type="submit">Barang sesuai</button></form>'+(q.status==='shipped'?'<form class="gq-actions" data-action="inspection_issue"><label>Laporkan ketidaksesuaian<textarea name="inspection_note" required maxlength="1000" placeholder="Jelaskan barang yang tidak sesuai"></textarea></label><button class="btn secondary" type="submit">Laporkan masalah</button></form>':'');
- if(q.status==='inspected')return '<p class="gq-note">Pemeriksaan selesai. Silakan selesaikan pembayaran sesuai metode yang dipilih. Admin akan mengonfirmasi penerimaan pembayaran.</p>';
+ if(q.status==='inspected')return q.payment_method==='transfer'?'<section class="gq-midtrans"><h3>Pembayaran online</h3><p class="gq-muted">SANDBOX · Simulasi, bukan uang sungguhan. VA / QRIS sesuai pilihan yang tersedia di Midtrans.</p><p><b>Total tagihan: '+rup(q.total)+'</b></p><div class="gq-midtrans-actions"><button type="button" class="btn primary" data-mt="checkout">Bayar via Midtrans</button><button type="button" class="btn secondary" data-mt="check">Cek status pembayaran</button></div><p data-mt-message class="gq-muted" aria-live="polite"></p></section>':'<p class="gq-note">Pemeriksaan selesai. Silakan lakukan pembayaran COD. Admin akan mengonfirmasi penerimaan pembayaran.</p>';
  return '';
  }
  function adminActions(q){
  const map={offered:['withdrawn','Tarik penawaran'],accepted:['preparing','Mulai penyiapan'],preparing:['shipped','Konfirmasi pengiriman'],inspection_issue:['shipped','Konfirmasi tindak lanjut / kirim ulang'],inspected:['paid','Konfirmasi pembayaran diterima']};
  const a=map[q.status];if(!a)return '';
  const extra=q.status==='preparing'?'<label>Informasi pengiriman (kurir, resi, estimasi)<textarea name="shipping_note" required maxlength="1000"></textarea></label>':q.status==='inspected'?'<label>Referensi penerimaan pembayaran<textarea name="payment_note" required maxlength="1000"></textarea></label>':'';
- return '<form class="gq-actions" data-action="'+a[0]+'">'+extra+(q.status==='inspected'?'<p>Pastikan dana sudah diterima sebelum menandai lunas.</p>':'')+'<button class="btn '+(q.status==='offered'?'secondary':'primary')+'" type="submit">'+a[1]+'</button></form>';
+ return (q.status==='inspected'&&q.payment_method==='transfer'?'<section class="gq-midtrans"><h3>Pembayaran Midtrans Sandbox</h3><button class="btn secondary" type="button" data-mt="check">Cek status pembayaran</button><p class="gq-muted" data-mt-message aria-live="polite"></p></section>':'')+'<form class="gq-actions" data-action="'+a[0]+'">'+extra+(q.status==='inspected'?'<p>Pastikan dana sudah diterima sebelum menandai lunas.</p>':'')+'<button class="btn '+(q.status==='offered'?'secondary':'primary')+'" type="submit">'+a[1]+'</button></form>';
  }
  async function mount(sb,host,quotes,isAdmin,reload,report){
  host.innerHTML=quotes.length?quotes.map(q=>'<details class="gq-card" '+(!['withdrawn','declined'].includes(q.status)?'open':'')+' data-quote="'+esc(q.id)+'"><summary>'+esc(q.quote_no)+' · '+esc(labels[q.status])+' · '+rup(q.total)+'</summary>'+info(q)+GamaDocuments.controls(q,isAdmin)+(isAdmin?adminActions(q):customerActions(q))+'</details>').join(''):'<p class="gq-muted">Belum ada penawaran.</p>';
  host.querySelectorAll('[data-quote]').forEach(root=>{const q=quotes.find(x=>x.id===root.dataset.quote);if(q)GamaDocuments.bind(sb,root,q,report)});
+ host.querySelectorAll('[data-mt]').forEach(b=>{b.onclick=async()=>{
+  const root=b.closest('[data-quote]'),q=quotes.find(x=>x.id===root?.dataset.quote),note=root?.querySelector('[data-mt-message]');if(!q)return;
+  const controls=root.querySelectorAll('[data-mt]');controls.forEach(x=>x.disabled=true);
+  if(note)note.textContent='Menghubungi Midtrans Sandbox…';
+  try{
+   const r=await sb.functions.invoke('gama-midtrans',{body:{action:b.dataset.mt,quote_id:q.id}});
+   if(r.error){let m=r.error.message;try{const j=await r.error.context.json();m=j.error||m}catch(_){}throw Error(m)}
+   const d=r.data;if(d?.paid){if(note)note.textContent='Pembayaran terverifikasi.';await reload();report('Pembayaran Midtrans Sandbox terverifikasi.');return}
+   if(b.dataset.mt==='checkout'&&d?.redirect_url){const u=new URL(d.redirect_url);if(u.protocol!=='https:'||u.hostname!=='app.sandbox.midtrans.com'||!u.pathname.startsWith('/snap/'))throw Error('Link pembayaran tidak valid.');location.assign(u.href);return}
+   const labels={none:'Belum ada pembayaran Midtrans.',creating:'Pembayaran sedang disiapkan.',pending:'Menunggu pembayaran. Gunakan halaman pembayaran yang sudah dibuat.',expire:'Pembayaran kedaluwarsa. Customer dapat mencoba lagi.',cancel:'Pembayaran dibatalkan.',deny:'Pembayaran ditolak.',failure:'Pembayaran gagal.'};
+   if(note)note.textContent=labels[d?.status]||'Status belum tersedia.';
+  }catch(e){if(note)note.textContent=e.message;report(e.message,true)}finally{controls.forEach(x=>x.disabled=false)}
+ }});
  host.querySelectorAll('form[data-action]').forEach(f=>{f.onsubmit=async e=>{
  e.preventDefault();const q=quotes.find(x=>x.id===f.closest('[data-quote]').dataset.quote),status=f.dataset.action,btn=f.querySelector('button'),p={status};if(!q)return;
  const fd=new FormData(f);for(const key of ['payment_method','shipping_note','inspection_note','payment_note'])if(fd.has(key))p[key]=String(fd.get(key)).trim();
